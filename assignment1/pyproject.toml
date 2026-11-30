@@ -1,0 +1,19 @@
+[project]
+name = "assignment1"
+version = "0.1.0"
+description = "智能系统作业一：Jena Climate 气温预测（RNN/LSTM 之前的神经网络作业，任务 C2）"
+authors = [
+    { name = "HandyWote", email = "handy@handywote.top" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=3.1.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
