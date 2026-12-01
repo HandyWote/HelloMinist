@@ -1,0 +1,8 @@
+numpy>=2.0
+pandas>=2.2
+matplotlib>=3.9
+scikit-learn>=1.5
+# torch 按平台安装（本作业实际用 torch==2.13.0+rocm7.1，本地 AMD GPU）：
+#   CUDA 版:  pip install torch --index-url https://download.pytorch.org/whl/cu124
+#   CPU 版:   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   AMD ROCm: pip install torch --index-url https://download.pytorch.org/whl/rocm6.3

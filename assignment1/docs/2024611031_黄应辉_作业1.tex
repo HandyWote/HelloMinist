@@ -123,6 +123,25 @@
 
 % ==================== 正文 ====================
 % ---------------------------------------------------------------
+\begin{center}
+    {\zihao{-4} \textbf{摘\quad 要}}
+\end{center}
+
+本作业选做任务 C2：用 LSTM 在 Jena Climate 气象数据（2009--2016，按小时降采样）上，
+以过去 72 小时 15 个气象量预测未来 1 小时气温。手写训练循环，按时间顺序 70/20/10 切分，
+随机种子固定为学号后四位 1031。通过五步迭代（初始版本 $\to$ 早停 $\to$ 学习率调度 $\to$
+动态窗口课程训练 $\to$ 缺失数据鲁棒训练）持续改进，并以模型深度、学习率策略、缺失表示方式、
+干净数据比例等四组单变量消融验证每一步设计的真实作用。最终模型 test MAE $0.478\,{}^\circ$C
+（朴素基线 $0.749$，降低 36%），重碎片缺口下仍能稳定预测（$1.04$ vs 普通模型 $1.17$+）；
+t-SNE 可视化显示隐藏状态按温度有序组织。代码全部逐行注释，含 README 与可复现说明。
+
+\vspace{0.5em}
+
+\begin{center}
+\textbf{关键词}：LSTM；时间序列预测；学习率调度；缺失数据；消融实验；t-SNE
+\end{center}
+
+\vspace{1em}
 \section{任务与数据集}\label{sec:data}
 
 选做任务 C2：用过去 72 小时的气象观测（14 个变量 $+$ 1 个相对位置通道）预测未来 1 小时的气温。
@@ -445,6 +464,34 @@ random\_state=1031），每个点按该窗口\textbf{真实气温}着色（图~\
 说明隐藏空间里\textbf{温度相近的天气状态相邻}——模型的 64 维内部表示是有结构的温度流形，
 而非无组织的记忆；这与 $R^2=0.9922$ 的拟合精度互为印证：模型确实把「状态 $\to$ 温度」
 学成了连续映射。
+
+
+\section{实验编排脚本一览}
+
+除核心三件套（\texttt{data.py} 数据管线、\texttt{models.py} 网络结构、\texttt{trainer.py} 训练器）与主入口
+\texttt{main.py}（最终模型，开头打印姓名学号专业与日期）外，每一步实验都有独立可复现脚本，
+全部固定种子 1031，与报告各章一一对应：
+
+\begin{table}[H]
+    \centering
+    \caption{实验脚本与报告章节对应}
+    \label{tab:scripts}
+    \begin{tabular}{lll}
+        \toprule
+        脚本 & 内容 & 对应章节 \\
+        \midrule
+        baseline.py & 朴素基线（持续预测） MAE & 任务与数据集 \\
+        ablation\_lr.py & 固定 lr / Cosine / Plateau 三组对照 & 版本 3 \\
+        depth.py & 2/3/4 层深度消融 & 版本 3 \\
+        dynwin.py & 12--72h 动态窗口课程训练 & 版本 4 \\
+        missing.py & 连续段缺失：置零 vs 删除 & 版本 5 \\
+        fragile.py & 碎片缺失：方案 A 总量对齐 & 版本 5 \\
+        mixed.py & 混合训练（clean\_ratio 权衡曲线） & 版本 5 \\
+        robust\_eval.py & 五模型 $\times$三场景配对评测协议 & 版本 5 \\
+        tsne\_vis.py & 隐藏状态 t-SNE 可视化 & 版本 5 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
 \section{结论与下一步}\label{sec:conclusion}
 

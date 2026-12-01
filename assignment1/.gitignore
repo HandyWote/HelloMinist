@@ -8,3 +8,4 @@ data/*.pt
 *.aux
 *.out
 *.toc
+*.pdf
