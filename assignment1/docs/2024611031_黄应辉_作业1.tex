@@ -225,6 +225,31 @@ plateau 与 cosine 基本打平（差 $0.002$，在评估噪声内），说明�
     \label{fig:sched}
 \end{figure}
 
+
+\subsection{模型深度消融：2 层已是最优}
+
+主模型 2 层 LSTM 是初始拍定的，这里验证深度是否被低估：只改层数为 3、4
+（隐藏宽度、调度、早停、种子全部不变），同一配对协议评估（\texttt{depth.py}）：
+
+\begin{table}[H]
+    \centering
+    \caption{模型深度消融（其余设置完全相同，种子 1031）}
+    \label{tab:depth}
+    \begin{tabular}{lccr}
+        \toprule
+        层数 & 参数量 & test MAE & 相对 2 层 \\
+        \midrule
+        2 层 & 54\,081 & \textbf{0.468} & --- \\
+        3 层 & 87\,361 & 0.484 & 差 3.4\% \\
+        4 层 & 120\,641 & 0.477 & 差 1.9\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+加深不涨反跌。原因：小时级降采样后 72 步序列不长，2$\times$64 的 LSTM 容量已经够用；
+更多参数面对的是同样的有效样本多样性，过拟合风险上升，且深层 LSTM 沿时间方向的梯度传播更难。
+4 层略好于 3 层属于评估噪声（两者都未超过 2 层），不做过度解读。
+
 \section{评估与达标情况}\label{sec:result}
 
 最终模型（Plateau $+$ 早停）的测试集评估：
