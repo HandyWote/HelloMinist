@@ -587,9 +587,9 @@ $H{=}6/12/24$ 三个步长上各训一个模型（\texttt{multistep.py}，其余
 \begin{codebox}
 \begin{lstlisting}[style=vscode,language={},numbers=none]
 $ uv sync
-$ uv run python src/baseline.py          # 朴素基线 MAE
-$ HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/main.py    # 主实验（最终模型）
-$ HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/multistep.py  # 多步长扩展（约 8 分钟）
+$ uv run src/baseline.py      # 朴素基线 MAE（几秒）
+$ uv run src/main.py          # 主实验：最终模型训练+评估（GPU 约 3 分钟）
+$ uv run src/multistep.py     # 多步长扩展：6/12/24h（GPU 约 8 分钟）
 \end{lstlisting}
 \end{codebox}
 

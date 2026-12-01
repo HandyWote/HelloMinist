@@ -14,16 +14,19 @@ PyTorch 手写训练循环，随机种子固定 1031（学号后四位）。
 ## 复现步骤（在 `assignment1/` 目录下）
 
 ```bash
+# 0. 创建环境并安装依赖（二选一）
+uv sync                      # 用 uv
+# pip install -r requirements.txt   # 用 pip
+
 # 1. 主实验：训练最终模型（95/5 混合缺失训练），输出干净/碎片缺双场景 test MAE
 #    GPU 约 3 分钟，对应报告「评估与达标」节
-HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/main.py
-#    （无 uv 则直接：python src/main.py；NVIDIA 卡去掉 HSA_OVERRIDE 前缀）
+uv run src/main.py
 
 # 2. 朴素基线：持续预测 MAE，对应报告「任务与数据集」节（几秒）
-python src/baseline.py
+uv run src/baseline.py
 
 # 3. 多步长扩展：未来 6/12/24h 各训一个模型，对应报告「版本 6」（GPU 约 8 分钟）
-HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/multistep.py
+uv run src/multistep.py
 ```
 
 其余对比实验（每个脚本对应报告一章，全部种子 1031）：
