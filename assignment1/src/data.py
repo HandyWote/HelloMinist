@@ -1,8 +1,10 @@
 from pathlib import Path
+from http.client import HTTPMessage
 from urllib.request import urlretrieve
 from zipfile import ZipFile
 
 from numpy import arange, concatenate, float32, ndarray, ones, setdiff1d, stack
+from typing import cast
 from numpy.random import Generator, default_rng
 from pandas import DataFrame, Series, read_csv, to_datetime
 
@@ -18,7 +20,7 @@ class JenaClimate:
         self.csv_path: Path = self.data_dir / "jena_climate_2009_2016.csv"
         if not self.csv_path.exists():
             try:
-                urlretrieve(DATA_URL, self.zip_path)
+                _: tuple[str, HTTPMessage] = urlretrieve(DATA_URL, self.zip_path)
                 with ZipFile(self.zip_path) as archive:
                     archive.extractall(self.data_dir)
             finally:
@@ -26,10 +28,10 @@ class JenaClimate:
         self.df: DataFrame = read_csv(self.csv_path)
         self.df = self.df.iloc[::6].reset_index(drop=True)
         self.df = self.df[self.df["wv (m/s)"] != -9999.0].reset_index(drop=True)
-        elapsed: Series = to_datetime(self.df["Date Time"], format="%d.%m.%Y %H:%M:%S") - to_datetime(
-            self.df["Date Time"].iloc[0], format="%d.%m.%Y %H:%M:%S"
-        )
-        hours: ndarray = (elapsed.dt.total_seconds() / 3600).to_numpy(dtype=float32)
+        stamps: Series = to_datetime(self.df["Date Time"], format="%d.%m.%Y %H:%M:%S")
+        td: Series = stamps - stamps.iloc[0]
+        seconds: Series = td.dt.total_seconds()
+        hours: ndarray = cast(ndarray, seconds.to_numpy(dtype=float32)) / 3600.0
         self.feature_names: list[str] = [name for name in self.df.columns if name != "Date Time"]
         self.target: int = self.feature_names.index("T (degC)")
         raw: ndarray = self.df[self.feature_names].to_numpy(dtype=float32)
@@ -71,26 +73,25 @@ class JenaClimate:
         index: ndarray = starts[:, None] + arange(length)[None, :]
         position: ndarray = (hours[index] - hours[starts][:, None])[:, :, None]
         x: ndarray = concatenate([values[index], position], axis=2)
-        target: ndarray = values[starts + length + self.horizon - 1, self.target]
+        target: ndarray = cast(ndarray, values[starts + length + self.horizon - 1, self.target])
         gap: int = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
         first: int = int(self.rngs[split].integers(0, length - gap + 1)) if gap > 0 else 0
         if mode == "delete":
             kept: ndarray = concatenate([index[:, :first], index[:, first + gap :]], axis=1) if gap > 0 else index
-            position: ndarray = (hours[kept] - hours[starts][:, None])[:, :, None]
+            position = (hours[kept] - hours[starts][:, None])[:, :, None]
             return concatenate([values[kept], position], axis=2), target
         if mode in ("frag-zero", "frag-del"):
+            count: int = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
             if clean_ratio > 0.0 and self.rngs[split].random() < clean_ratio:
-                count: int = 0
-            else:
-                count = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
+                count = 0
             if mode == "frag-del":
                 rows: list[ndarray] = []
                 for row in range(batch_size):
-                    kept: ndarray = arange(length)
+                    kept_frag: ndarray = arange(length)
                     if count > 0:
-                        kept = setdiff1d(arange(length), self.rngs[split].choice(length, size=count, replace=False))
-                    position: ndarray = (hours[index[row][kept]] - hours[starts][row])[:, None]
-                    rows.append(concatenate([values[index[row][kept]], position], axis=1))
+                        kept_frag = setdiff1d(arange(length), self.rngs[split].choice(length, size=count, replace=False))
+                    position_frag: ndarray = cast(ndarray, (hours[index[row][kept_frag]] - hours[starts][row])[:, None])
+                    rows.append(concatenate([values[index[row][kept_frag]], position_frag], axis=1))
                 return stack(rows), target
             mask: ndarray = ones(x.shape[:2], dtype=float32)
             if count > 0:
@@ -100,10 +101,8 @@ class JenaClimate:
                     mask[row, drop] = 0.0
             x = concatenate([x, mask[:, :, None]], axis=2)
             return x, target
-        position: ndarray = (hours[index] - hours[starts][:, None])[:, :, None]
-        x: ndarray = concatenate([values[index], position], axis=2)
         if mode == "zero":
-            mask: ndarray = ones(x.shape[:2], dtype=float32)
+            mask = ones(x.shape[:2], dtype=float32)
             if gap > 0:
                 x[:, first : first + gap, : len(self.feature_names)] = 0.0
                 mask[:, first : first + gap] = 0.0
@@ -113,6 +112,14 @@ class JenaClimate:
 
 if __name__ == "__main__":
     data: JenaClimate = JenaClimate()
+    hours: ndarray = data.parts["train"]["hours"]
+    step: ndarray = hours[1:100] - hours[0:99]
+    assert float(step.min()) == 1.0 and float(step.max()) == 1.0, "hours 必须是连续小时（步长 1.0；若为秒会=3600）"
+    for split in ["train", "dev", "test"]:
+        x, y = data.sample(split, 64)
+        assert x.max() < 100.0, f"{split} 输入数值范围异常: {x.max()}"
     x, y = data.sample("train", 1)
-    print(DataFrame(x[0], columns=data.feature_names + ["position"]).head(1).to_string())
+    frame: DataFrame = DataFrame(x[0], columns=data.feature_names + ["position"])
+    print(frame.head(1).to_string())
     print("target (degC)", float(y[0] * data.std[data.target] + data.mean[data.target]))
+    print("自检通过：hours 单位/连续性、输入数值范围均正常")

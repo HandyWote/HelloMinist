@@ -1,3 +1,5 @@
+from typing import override
+
 from torch import Tensor
 from torch.nn import LSTM, Linear, Module
 
@@ -19,9 +21,12 @@ class LSTMModel(Module):
         )
         self.head: Linear = Linear(hidden_size, output_size)
 
+    @override
     def forward(self, x: Tensor, return_hidden: bool = False) -> Tensor:
+        out: Tensor
+        _: Tensor
         out, _ = self.lstm(x)
-        hidden: Tensor = out[:, -1, :]
+        hidden_all = out[:, -1, :]
         if return_hidden:
-            return hidden
-        return self.head(hidden)
+            return hidden_all
+        return self.head(hidden_all)

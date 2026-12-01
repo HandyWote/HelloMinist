@@ -1,8 +1,9 @@
 from math import inf
 from pathlib import Path
+from typing import Any, cast
 
 from numpy import ndarray
-from torch import Tensor, from_numpy, load, no_grad, save, tensor
+from torch import Tensor, from_numpy, load, no_grad, save
 from torch.nn import Module, MSELoss
 from torch.optim import Adam, Optimizer
 from torch.optim.lr_scheduler import CosineAnnealingLR, ReduceLROnPlateau
@@ -41,16 +42,7 @@ class Trainer:
         self.optimizer.step()
         return loss.item()
 
-    def evaluate(
-        self,
-        data: JenaClimate,
-        split: str,
-        batches: int,
-        batch_size: int,
-        window: int | None = None,
-        keep_min: int = 0,
-        mode: str = "clean",
-    ) -> float:
+    def evaluate(self, data: JenaClimate, split: str, batches: int, batch_size: int, window: int | None = None, keep_min: int = 0, mode: str = "clean") -> float:
         self.model.eval()
         total: float = 0.0
         with no_grad():
@@ -73,12 +65,12 @@ class Trainer:
         )
 
     def load(self) -> None:
-        state: dict = load(self.checkpoint, weights_only=False)
+        state: dict[str, Any] = cast("dict[str, Any]", load(self.checkpoint, weights_only=False))
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
         if self.scheduler and state["scheduler"]:
             self.scheduler.load_state_dict(state["scheduler"])
-        self.best = state["best"]
+        self.best = cast(float, state["best"])
 
     def fit(
         self,
@@ -107,7 +99,7 @@ class Trainer:
                 self.train_step(*data.sample("train", batch_size, int(w), keep_min, mode, clean_ratio)) for w in windows
             ]
             dev: float = self.evaluate(data, "dev", eval_batches, batch_size, keep_min=keep_min, mode=mode)
-            lr_now: float = self.optimizer.param_groups[0]["lr"]
+            lr_now: float = float(self.optimizer.param_groups[0]["lr"])
             if self.scheduler:
                 if isinstance(self.scheduler, CosineAnnealingLR):
                     self.scheduler.step()
@@ -119,10 +111,8 @@ class Trainer:
                 stale = 0
             else:
                 stale += 1
-            print(
-                f"epoch {epoch + 1} train {sum(losses) / steps:.4f} dev {dev * scale:.3f} C "
-                f"best {self.best * scale:.3f} C lr {lr_now:.2e}"
-            )
+            msg: str = f"epoch {epoch + 1} train {sum(losses) / steps:.4f} dev {dev * scale:.3f} C best {self.best * scale:.3f} C lr {lr_now:.2e}"
+            print(msg)
             if stale >= patience:
                 print(f"早停：连续 {patience} 轮 dev 无改善")
                 break
