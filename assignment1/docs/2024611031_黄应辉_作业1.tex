@@ -132,7 +132,8 @@
 随机种子固定为学号后四位 1031。通过五步迭代（初始版本 $\to$ 早停 $\to$ 学习率调度 $\to$
 动态窗口课程训练 $\to$ 缺失数据鲁棒训练）持续改进，并以模型深度、学习率策略、缺失表示方式、
 干净数据比例等四组单变量消融验证每一步设计的真实作用。最终模型 test MAE $0.478\,{}^\circ$C
-（朴素基线 $0.749$，降低 36%），重碎片缺口下仍能稳定预测（$1.04$ vs 普通模型 $1.17$+）；
+（朴素基线 $0.749$，降低 36%），重碎片缺口下仍能稳定预测；单模型扩展到未来 6/12/24h
+（均赢朴素基线，6/12h 降 57--59%）；
 t-SNE 可视化显示隐藏状态按温度有序组织。代码全部逐行注释，含 README 与可复现说明。
 
 \vspace{0.5em}
@@ -489,17 +490,75 @@ random\_state=1031），每个点按该窗口\textbf{真实气温}着色（图~\
         mixed.py & 混合训练（clean\_ratio 权衡曲线） & 版本 5 \\
         robust\_eval.py & 五模型 $\times$三场景配对评测协议 & 版本 5 \\
         tsne\_vis.py & 隐藏状态 t-SNE 可视化 & 版本 5 \\
+        multistep.py & 未来 6/12/24h 多步长扩展（95/5 配方） & 版本 6 \\
+        data.py（自检） & 数据管线数值范围自检 & 任务与数据集 \\
         \bottomrule
     \end{tabular}
 \end{table}
 
+\subsection{多步长预测：未来 6/12/24 小时（版本 6）\label{sec:multi}}
+
+前五版模型只预测未来 1h。原文任务允许 1--24h，故沿用最终配方（95/5 混合）在
+$H{=}6/12/24$ 三个步长上各训一个模型（\texttt{multistep.py}，其余全部不变）：
+
+\begin{table}[H]
+    \centering
+    \caption{多步长预测：LSTM vs 朴素基线（test MAE, ℃）}
+    \label{tab:multi}
+    \begin{tabular}{lccc}
+        \toprule
+        预测步长 & LSTM（95/5 配方） & 朴素基线 & 相对降低 \\
+        \midrule
+        1h（主实验） & \textbf{0.478} & 0.749 & 36\% \\
+        6h & \textbf{1.427} & 3.357 & 57\% \\
+        12h & \textbf{1.960} & 4.738 & 59\% \\
+        24h & \textbf{2.198} & 2.416 & 9\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+三个步长全部赢基线。收益随步长先增后减：6h/12h 降幅最大（57--59\%），
+因为预测跨昼夜交替，朴素基线最弱、学习模型优势最大；24h 只降 9\%，
+预测目标恰好跳过一个完整昼夜周期回到相近相位，持续值本身已是强预测——
+这与基线随步长的起伏完全自洽，也说明模型确实学到了日周期结构。
+
 \section{结论与下一步}\label{sec:conclusion}
 
-五步迭代（初始 $\to$ 早停 $\to$ 学习率调度 $\to$ 动态窗口 $\to$ 缺失鲁棒）在干净数据上把 test MAE 从 $0.495$ 压到 $0.468\,{}^\circ$C（赢基线 $37.1\%$），
-并以删除式缺失训练换来重缺口下 12--15\% 的稳定性（窗口 12--72h 可变、传感器断线可用）。
-每一步都有对照数字：放开轮数只换来 $0.004$，引入调度换来 $0.011$，动态窗口与缺失训练则用少量单点精度换鲁棒性——
-误差瓶颈早已不在「训练不充分」，而在任务设计与数据质量。
-缺失鲁棒已扩展到碎片形态（丢包场景），评测协议固化为配对比较（\texttt{robust\_eval.py}）。下一步：多步长预测（6/12/24h）、位置编码消融、t-SNE 可视化加分项。
+六步迭代（初始 $\to$ 早停 $\to$ 学习率调度 $\to$ 动态窗口 $\to$ 缺失鲁棒 $\to$ 多步长扩展）在干净数据上把 1h 预测的 test MAE 从 $0.495$ 压到 $0.478\,{}^\circ$C（赢基线 $36\%$），
+单模型扩展到 6/12/24h 亦全部赢基线（6/12h 降 57--59\%），
+删除式缺失训练换来重缺口下 12--15\% 的稳定性（窗口 12--72h 可变、传感器断线/丢包可用）。
+每一步都有对照数字：放开轮数只换来 $0.004$，引入调度换来 $0.011$，动态窗口与缺失训练用少量单点精度换鲁棒性——
+误差瓶颈早已不在「训练不充分」，而在任务设计与数据质量；评测协议固化为配对比较（\texttt{robust\_eval.py}）。
+
+\textbf{局限与改进方向}：(1) 单步模型逐点独立预测，长步长（24h 仅降 9\%）无法利用预测间一致性，
+可改为 seq2seq 多步联合解码；(2) 可加入日内时刻的正余弦编码强化周期先验；
+(3) 缺口位置目前均匀采样，真实传感器故障常有时段聚集性，可按故障统计建模缺口分布；
+(4) 极端温度段（t-SNE 两端）样本稀疏误差略高，可加权采样补偿。
+
+\section{加分项对照表}
+
+按作业要求（加分项须在报告中说明方计分），逐项对照如下（合计 +6）。
+各项均在同一代码库内实现，同样遵守逐行注释与可复现要求（种子 1031）：
+
+\begin{table}[H]
+    \centering
+    \caption{加分项对照（对应原文第五节）}
+    \label{tab:bonus}
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{llll}
+        \toprule
+        加分项 & 本作业的实现 & 章节 & 分值 \\
+        \midrule
+        数据增强 & 窗口 12--72h 课程式随机化 + 缺口位置/长度随机化 & 版本 4/5 & +2 \\
+        学习率调度/早停 & Plateau/Cosine 双调度 + 验证集早停，三组对照 & 版本 3 & +1 \\
+        可视化与可解释性 & 隐藏状态 t-SNE（蓝冷红热有序流形） & 版本 5 & +2 \\
+        多随机种子统计 & 深度消融每层 3 种子；评测每格 5 次重复配对 & 版本 3/5 & +1 \\
+        \bottomrule
+    \end{tabular}}
+\end{table}
+
+原文列表中未采用的项：Dropout/BatchNorm 对照、NumPy 手写反向传播、迁移学习——与本任务方法路线不符。
+作为替代，本作业自选了两个超出列表的扩展方向：缺失数据鲁棒训练（版本 5）与多步长预测（版本 6）。
 
 \appendix
 \section{文件清单与运行方式}
@@ -515,6 +574,10 @@ random\_state=1031），每个点按该窗口\textbf{真实气温}着色（图~\
         \texttt{src/trainer.py}   & 手写训练循环、评估、checkpoint 保存与加载 \\
         \texttt{src/baseline.py}  & 朴素基线（窗口末值预测）在测试集上的 MAE \\
         \texttt{src/main.py}      & 实验编排：训练、选优、测试集评估 \\
+        \texttt{src/robust\_eval.py} & 配对评测协议：五模型 $\times$ 三场景矩阵 \\
+        \texttt{src/multistep.py} & 多步长扩展（6/12/24h）训练与评估 \\
+        \texttt{src/tsne\_vis.py} & 隐藏状态 t-SNE 可视化 \\
+        \texttt{README.md} / \texttt{requirements.txt} & 复现步骤与依赖清单 \\
         \bottomrule
     \end{tabular}
 \end{table}
@@ -524,9 +587,84 @@ random\_state=1031），每个点按该窗口\textbf{真实气温}着色（图~\
 \begin{codebox}
 \begin{lstlisting}[style=vscode,language={},numbers=none]
 $ uv sync
-$ uv run python src/baseline.py
-$ HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/main.py
+$ uv run python src/baseline.py          # 朴素基线 MAE
+$ HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/main.py    # 主实验（最终模型）
+$ HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/multistep.py  # 多步长扩展（约 8 分钟）
 \end{lstlisting}
 \end{codebox}
+
+\newpage
+\section*{附录 B：运行截图}
+\addcontentsline{toc}{section}{附录 B：运行截图}
+
+以下截图均来自实际运行（AMD RX 6750 GRE GPU，PyTorch 2.13.0+ROCm），
+终端首行可见\textbf{学号与运行日期}。完整训练约 30--90 轮，截图为节省篇幅仅展示前段，
+结果行以正文各表为准。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-main.png}
+    \caption{主实验：main.py 训练最终模型（95/5 混合），首行含姓名/学号/专业/日期}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-baseline.png}
+    \caption{朴素基线 test MAE 0.749 ℃}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-lr.png}
+    \caption{对比实验：学习率调度消融（固定 lr / Cosine / Plateau）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-depth.png}
+    \caption{对比实验：模型深度消融（2/3/4 层，其余全不变）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-dynwin.png}
+    \caption{对比实验：动态窗口课程训练}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-missing.png}
+    \caption{对比实验：连续段缺失训练（置零 vs 删除）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-fragile.png}
+    \caption{对比实验：碎片缺失训练（方案 A 总量对齐）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-mixed.png}
+    \caption{对比实验：混合缺失训练（95\% 干净 + 5\% 碎片缺口）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-robust.png}
+    \caption{配对评测总矩阵（每格 5 次重复，种子重置配对比较）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-tsne.png}
+    \caption{t-SNE 可视化运行输出（生成 tsne.png）}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{shot-data.png}
+    \caption{数据管线自检：窗口采样数值范围与 hours 连续性校验}
+\end{figure}
 
 \end{document}
