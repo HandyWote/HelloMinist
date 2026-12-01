@@ -19,6 +19,9 @@ class LSTMModel(Module):
         )
         self.head: Linear = Linear(hidden_size, output_size)
 
-    def forward(self, x: Tensor) -> Tensor:
+    def forward(self, x: Tensor, return_hidden: bool = False) -> Tensor:
         out, _ = self.lstm(x)
-        return self.head(out[:, -1, :])
+        hidden: Tensor = out[:, -1, :]
+        if return_hidden:
+            return hidden
+        return self.head(hidden)

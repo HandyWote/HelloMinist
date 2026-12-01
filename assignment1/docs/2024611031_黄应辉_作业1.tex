@@ -427,6 +427,25 @@ $R^2=0.9922$ 说明模型解释了气温方差的 99.2\%；RMSE 与 MAE 之比�
     \label{fig:fragpred}
 \end{figure}
 
+
+\subsection{隐藏状态可视化（t-SNE）\label{sec:tsne}}
+
+模型读完一个 72 小时窗口后，LSTM 末时刻的隐藏状态（64 维向量）是它对这段天气的内部摘要。
+取 2000 个测试窗口的隐藏向量，用 t-SNE 压到二维平面（\texttt{tsne\_vis.py}，perplexity=30，
+random\_state=1031），每个点按该窗口\textbf{真实气温}着色（图~\ref{fig:tsne}）：
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{tsne.png}
+    \caption{LSTM 隐藏状态的 t-SNE 降维：蓝（冷）到红（热）平滑过渡，模型内部表示按温度有序组织}
+    \label{fig:tsne}
+\end{figure}
+
+颜色从蓝到红平滑过渡、没有混杂：低温天气聚在左侧、高温聚在右侧、中间温度带连续过渡。
+说明隐藏空间里\textbf{温度相近的天气状态相邻}——模型的 64 维内部表示是有结构的温度流形，
+而非无组织的记忆；这与 $R^2=0.9922$ 的拟合精度互为印证：模型确实把「状态 $\to$ 温度」
+学成了连续映射。
+
 \section{结论与下一步}\label{sec:conclusion}
 
 五步迭代（初始 $\to$ 早停 $\to$ 学习率调度 $\to$ 动态窗口 $\to$ 缺失鲁棒）在干净数据上把 test MAE 从 $0.495$ 压到 $0.468\,{}^\circ$C（赢基线 $37.1\%$），
