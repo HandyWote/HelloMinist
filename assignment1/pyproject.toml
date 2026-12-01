@@ -5,14 +5,28 @@ description = "智能系统作业一：Jena Climate 气温预测（RNN/LSTM 之�
 authors = [
     { name = "HandyWote", email = "handy@handywote.top" }
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
+    "numpy>=2.4.6",
     "pandas>=3.1.1",
+    "torch==2.13.0",
 ]
 
-[build-system]
-requires = ["uv_build>=0.13.7,<0.14.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
+index-strategy = "unsafe-best-match"
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.1"
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-rocm", marker = "sys_platform == 'linux'" },
+]
+pytorch-triton-rocm = [
+  { index = "pytorch-rocm", marker = "sys_platform == 'linux'" },
+]
 
 [[tool.uv.index]]
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"

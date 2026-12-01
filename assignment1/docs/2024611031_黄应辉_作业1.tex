@@ -102,7 +102,7 @@
     \includegraphics[width=4.2cm]{assets/logo.png}\\[1.2cm]
     {\zihao{2} \textbf{汕头大学}}\\[0.6cm]
     {\zihao{1} \textbf{智 能 系 统 实 验 报 告}}\\[2cm]
-    {\zihao{3} 作业一：（待填任务名称）}\\[2.4cm]
+    {\zihao{3} 作业一：基于 LSTM 的 Jena Climate 气温预测}\\[2.4cm]
 
     \zihao{4}
     \renewcommand{\arraystretch}{1.8}
@@ -110,7 +110,7 @@
         姓\hspace{2em}名： & 黄应辉 \\
         学\hspace{2em}号： & 2024611031 \\
         专\hspace{2em}业： & 计算机科学与技术 \\
-        指导教师： & （待填）\\
+        指导教师： & 佟禹\\
     \end{tabular}
 
     \vfill
@@ -123,239 +123,231 @@
 
 % ==================== 正文 ====================
 % ---------------------------------------------------------------
-\section{被积函数与真值}\label{sec:function}
+\section{任务与数据集}\label{sec:data}
 
-本次实验计算积分
-\begin{equation}
-    I=\int_0^1\frac{\sin x}{x}\,\mathrm{d}x .
-    \label{eq:target}
-\end{equation}
-$f(x)=\sin x/x$ 在 $x=0$ 处没有定义，但极限 $\lim_{x\to0}f(x)=1$ 存在，是可去奇点，
-补定义 $f(0)=1$ 后它在 $[0,1]$ 上处处光滑；而它的原函数不是初等函数，
-因此式 \eqref{eq:target} 没有闭式的解析结果，只能数值估算。该积分就是正弦积分在 1 处的值 $\mathrm{Si}(1)$。
+选做任务 C2：用过去 72 小时的气象观测（14 个变量 $+$ 1 个相对位置通道）预测未来 1 小时的气温。
+评价指标为测试集 MAE，要求低于朴素基线（直接拿窗口最后小时的气温当预测值）。
 
-为了给各算法的误差提供基准，把 $\sin x$ 展成幂级数再逐项积分：
-\begin{equation}
-    \frac{\sin x}{x}=\sum_{k=0}^{\infty}\frac{(-1)^k x^{2k}}{(2k+1)!}
-    \quad\Longrightarrow\quad
-    I=\mathrm{Si}(1)=\sum_{k=0}^{\infty}\frac{(-1)^k}{(2k+1)\,(2k+1)!}
-    \label{eq:series}
-\end{equation}
-\begin{equation}
-    I=0.946083\,070367\,183014\,9413\cdots
-    \label{eq:exact}
-\end{equation}
-通项以阶乘速度衰减，取 12 项即可在双精度下精确。
-后文的“误差”均指 $|I_{\text{近似}}-I|$，其中 $I$ 取式 \eqref{eq:exact}。
-
-所有算法都只依赖“给 $x$ 返回 $f(x)$”这一接口，所以先把被积函数、积分区间与真值集中在一处（\code{function.py}），
-算法模块只接收 \code{f, a, b} 作参数，不绑定具体问题。
-\src{function.py}{21}{38}
-\src{function.py}{41}{56}
-
-\code{f} 在 $x=0$ 处直接返回 1，避免 0/0——梯形、辛普森都会在端点 $a=0$ 求值。
-\code{si1} 按式 \eqref{eq:series} 取 12 项，模块加载时算一次存入 \code{EXACT}，之后所有误差都相对它计算。
-
-% ---------------------------------------------------------------
-\section{五种求积方法}\label{sec:methods}
-
-五种方法按“用多少个函数值、拟合得多精”的顺序展开：矩形 → 梯形 → 辛普森属于\textbf{牛顿-柯特斯}家族，
-节点等距、权重固定，精度靠加密区间提升；龙贝格与高斯则从两个方向突破：前者对梯形结果做\textbf{外推}，
-后者把\textbf{节点位置}也作为自由度。每种方法一个模块，统一提供计算近似值的 \code{xxx\_rule(f, a, b, ...)}、
-给出求值次数的 \code{evaluations(...)} 和画近似图形的 \code{draw(...)}，由 \code{main.py} 以相同方式调用。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.48\textwidth]{ui_default.png}
-    \caption{程序初始界面：只显示被积函数与下拉栏}
-    \label{fig:default}
-\end{figure}
-
-程序用 \code{uv run main.py} 启动，在下拉栏中选择方法、拖动滑块调参数，
-下方信息栏显示近似值、真值、误差与函数求值次数（图 \ref{fig:default}）。
-
-% ---------------------------------------------------------------
-\subsection{矩形法}\label{subsec:rectangle}
-
-把 $[a,b]$ 等分为 $n$ 段，步长 $h=(b-a)/n$，每段用一个函数值作高、$h$ 作宽得到矩形，求和即近似值：
-\begin{equation}
-    R_n=h\sum_{k=0}^{n-1}f(x_k^{*}),\qquad
-    x_k^{*}=a+kh,\;\;a+\left(k+\tfrac12\right)h,\;\;a+(k+1)h,
-    \label{eq:rect}
-\end{equation}
-分别对应左、中、右三种取法。左、右矩形误差 $O(h)$，中矩形 $O(h^2)$。
-实现时三种取法只差“第 $k$ 段在哪取函数值”，封装在 \code{sample\_x} 一个函数里：
-\src{rectangle.py}{25}{35}
-\code{pieces} 据此生成每段的 \code{(左端, 宽, 高)}，计算与画图共用同一份数据：
-\src{rectangle.py}{38}{50}
-\code{draw} 用这份数据画 $n$ 个矩形并标出取样点，运行效果如图 \ref{fig:rectangle}。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.48\textwidth]{ui_rectangle.png}
-    \caption{矩形法（中矩形，$n=8$）：误差 $1.96\times10^{-4}$，8 次求值}
-    \label{fig:rectangle}
-\end{figure}
-
-$n=8$ 时中矩形得 $R_8=0.946279196286$，误差 $1.96\times10^{-4}$，共 8 次函数求值。
-
-% ---------------------------------------------------------------
-\subsection{梯形法}\label{subsec:trapezoid}
-
-每段用过两端点的弦代替曲线，得梯形面积 $\frac{h}{2}[f(x_k)+f(x_{k+1})]$；相邻梯形在公共节点处的高度被算了两次，
-合并后即复化梯形公式
-\begin{equation}
-    T_n=\frac{h}{2}\left[f(a)+2\sum_{k=1}^{n-1}f(a+kh)+f(b)\right],\qquad h=\frac{b-a}{n}.
-    \label{eq:trap}
-\end{equation}
-误差 $O(h^2)$。按式 \eqref{eq:trap} 累加：先放两端点，内部节点乘 2，最后统一乘 $h/2$，每个节点只求一次函数值：
-\src{trapezoid.py}{21}{36}
-
-运行效果如图 \ref{fig:trapezoid}，$n=8$ 时 $T_8=0.945690863583$，误差 $3.92\times10^{-4}$，共 9 次函数求值。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.48\textwidth]{ui_trapezoid.png}
-    \caption{梯形法（$n=8$）：误差 $3.92\times10^{-4}$，9 次求值}
-    \label{fig:trapezoid}
-\end{figure}
-
-% ---------------------------------------------------------------
-\subsection{辛普森法}\label{subsec:simpson}
-
-每相邻两段用过三点的抛物线代替曲线，复化后
-\begin{equation}
-    S_n=\frac{h}{3}\left[f(a)+4\sum_{k\text{ 奇}}f(a+kh)+2\sum_{k\text{ 偶}}f(a+kh)+f(b)\right],
-    \label{eq:simpson}
-\end{equation}
-其中 $n$ 必须为偶数，误差 $O(h^4)$。奇数下标乘 4、偶数下标乘 2，一个循环完成：
-\src{simpson.py}{23}{36}
-$n$ 的偶数性由 \code{main.py} 在切换到本方法时把滑块档位改成 $2,4,\dots,64$ 来保证，算法模块不做检查。
-
-运行效果如图 \ref{fig:simpson}，$n=8$ 时 $S_8=0.946083310888$，误差 $2.41\times10^{-7}$，同样 9 次函数求值，比梯形准三个数量级。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.48\textwidth]{ui_simpson.png}
-    \caption{辛普森法（$n=8$）：误差 $2.41\times10^{-7}$，9 次求值}
-    \label{fig:simpson}
-\end{figure}
-
-% ---------------------------------------------------------------
-\subsection{龙贝格法}\label{subsec:romberg}
-
-复化梯形的误差有展开式 $I-T(h)=c_1h^2+c_2h^4+c_3h^6+\cdots$，只含 $h$ 的偶次幂。
-把步长减半得 $I-T(h/2)=c_1h^2/4+c_2h^4/16+\cdots$，两式消去 $c_1h^2$ 项：
-\begin{equation}
-    I\approx\frac{4T(h/2)-T(h)}{3}.
-    \label{eq:extrap}
-\end{equation}
-这就是 Richardson 外推，误差阶从 $O(h^2)$ 跳到 $O(h^4)$。对一列二分步长的梯形值反复外推，得到龙贝格表
-\begin{equation}
-    R_{k,0}=T_k,\qquad
-    R_{k,j}=R_{k,j-1}+\frac{R_{k,j-1}-R_{k-1,j-1}}{4^j-1},
-    \label{eq:romberg}
-\end{equation}
-对角元 $R_{k,k}$ 的误差为 $O(h^{2k+2})$。
-
-实现分两步。\code{trapezoid\_levels} 从 $T_0$ 出发，每二分一次只在新出现的 $2^{k-1}$ 个中点求值，
-用递推 $T_k=\tfrac12T_{k-1}+h_k\sum_{i}f\bigl(a+(2i-1)h_k\bigr)$ 算出整个梯形序列，总共只需 $2^k+1$ 次求值：
-\src{romberg.py}{26}{40}
-\code{table} 按式 \eqref{eq:romberg} 逐行外推，第 $k$ 行只引用第 $k-1$ 行：
-\src{romberg.py}{43}{59}
-对本题 $k=3$ 时表中的数值为
-\begin{table}[H]
-    \centering
-    \caption{龙贝格表（$k=3$）：第一列为二分梯形值，向右每列外推一次}
-    \label{tab:romberg}
-    \begin{tabular}{ccccc}
-        \toprule
-        $k$ & $T_k$（$2^k$ 段） & 外推 1 次 & 外推 2 次 & 外推 3 次 \\
-        \midrule
-        0 & 0.920735492 &            &            &            \\
-        1 & 0.939793285 & 0.946145882 &            &            \\
-        2 & 0.944513522 & 0.946086934 & 0.946083004 &            \\
-        3 & 0.945690864 & 0.946083311 & 0.946083069 & 0.946083070 \\
-        \bottomrule
-    \end{tabular}
-\end{table}
-每一列都比前一列收敛得快，右下角 $R_{3,3}$ 即最终结果：误差 $2.0\times10^{-11}$，
-而最细一层梯形 $T_3$ 本身只有 $3.9\times10^{-4}$，外推没有增加任何函数求值。
-界面上画的是最细一层（$2^k$ 段）梯形，报出的是外推值（图 \ref{fig:romberg}）。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.48\textwidth]{ui_romberg.png}
-    \caption{龙贝格法（$k=3$，8 段梯形）：误差 $2.00\times10^{-11}$，9 次求值}
-    \label{fig:romberg}
-\end{figure}
-
-% ---------------------------------------------------------------
-\subsection{高斯-勒让德法}\label{subsec:gauss}
-
-前面所有方法的节点都固定在等分点上，权重由“对低次多项式精确”确定。
-高斯求积把\textbf{节点位置}也作为未知量：$m$ 个节点与权重共 $2m$ 个自由度，
-恰好可令 $1,t,\dots,t^{2m-1}$ 共 $2m$ 个多项式积分精确，代数精度 $2m-1$，是 $m$ 个节点所能达到的上限。
-满足条件的节点是 $m$ 次勒让德多项式 $P_m(t)$ 的零点，权重 $A_i=2/\bigl[(1-t_i^2)P_m'(t_i)^2\bigr]$，
-在标准区间 $[-1,1]$ 上定义，通过线性变换
-\begin{equation}
-    x=\frac{b-a}{2}\,t+\frac{a+b}{2},
-    \qquad
-    \int_a^b f(x)\,\mathrm{d}x=\frac{b-a}{2}\sum_{i=1}^{m}A_i\,f(x_i)
-    \label{eq:gauss}
-\end{equation}
-搬到 $[a,b]$。$m=1$ 时节点 $x=(a+b)/2$、权重退化为中矩形；误差 $O(h^{2m})$（以区间长度计）。
-
-节点与权重不手算也不查表，直接调用 \code{np.polynomial.legendre.leggauss(m)}，
-它用 Newton 迭代在双精度下求出 $P_m$ 的零点与对应权重：
-\src{gauss.py}{24}{33}
-\code{gauss\_rule} 按式 \eqref{eq:gauss} 加权求和。注意对每个节点单独调用 \code{f}，而不是把数组整体传入——
-\code{function.f} 内部有 \code{x == 0.0} 分支，传 numpy 数组会因真值不唯一而抛 \code{ValueError}：
-\src{gauss.py}{46}{58}
-
-运行效果如图 \ref{fig:gauss}，$m=3$ 时得 $0.946083134078$，误差 $6.37\times10^{-8}$，仅 3 次函数求值。
-高斯公式没有“分段”概念，界面上在每个节点处画一条竖线到曲线并标点。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.48\textwidth]{ui_gauss.png}
-    \caption{高斯法（$m=3$）：误差 $6.37\times10^{-8}$，3 次求值}
-    \label{fig:gauss}
-\end{figure}
-
-% ---------------------------------------------------------------
-\subsection{五种方法对比}\label{subsec:compare}
-
-\begin{table}[H]
-    \centering
-    \caption{五种方法在默认参数下的结果（真值 $I=0.946083070367183\cdots$，误差 $=|I_{\text{近似}}-I|$）}
-    \label{tab:compare}
-    \begin{tabular}{lcccc}
-        \toprule
-        方法 & 参数 & 近似值 & 误差 & 求值次数 \\
-        \midrule
-        矩形法（中） & $n=8$ & 0.946279196286 & $1.96\times10^{-4}$  & 8 \\
-        梯形法       & $n=8$ & 0.945690863583 & $3.92\times10^{-4}$  & 9 \\
-        辛普森法     & $n=8$ & 0.946083310888 & $2.41\times10^{-7}$  & 9 \\
-        龙贝格法     & $k=3$ & 0.946083070387 & $2.00\times10^{-11}$ & 9 \\
-        高斯法       & $m=3$ & 0.946083134078 & $6.37\times10^{-8}$  & 3 \\
-        \bottomrule
-    \end{tabular}
-\end{table}
-
-\section{结论}\label{sec:conclusion}
+数据来自德国耶拿气象站 2009--2016 年的观测，原始每 10 分钟一条、共 42 万条，14 个气象变量。
+预处理四步：
 
 \begin{enumerate}
-    \item 五种方法都正确收敛到 $I=0.946083070367183\cdots$，误差与理论阶数一致：
-        矩形法与梯形法为 $O(h^2)$，辛普森法为 $O(h^4)$，龙贝格法经 $k$ 次外推可达 $O(h^{2k+2})$，
-        高斯法 $m$ 个节点可达代数精度 $2m-1$。
-    \item 同样 9 次函数求值，梯形法误差 $3.9\times10^{-4}$，辛普森法 $2.4\times10^{-7}$，龙贝格法 $2.0\times10^{-11}$：
-        辛普森法是“换一种拟合”，龙贝格法是“对已有结果做外推”，两者都比单纯加密区间划算得多。
-    \item 高斯法用 3 次求值达到 $6.4\times10^{-8}$，是求值次数最少的方法；龙贝格法在同等求值次数下精度最高。
-        实际工程中若被积函数求值代价高，优先考虑高斯求积；若已有梯形程序且要求高精度，龙贝格外推是最省事的升级路径。
-    \item 交互程序把五种方法放在同一坐标系下实时切换、同屏比较误差与求值次数，
-        直观展示了“近似图形—参数—精度”三者的联系。
+    \item 每 6 条取 1 条，降到小时级，得 70\,092 条；
+    \item 风速两列有 $-9999$ 故障占位值（共 3 个小时样本），剔除；
+    \item 按时间顺序切 70\%/20\%/10\% 为训练/验证/测试，不打乱——时间序列打乱会导致未来信息泄漏；
+    \item 标准化的均值方差只从训练段算。
 \end{enumerate}
+
+\begin{table}[H]
+    \centering
+    \caption{数据切分}
+    \label{tab:stats}
+    \begin{tabular}{lrr}
+        \toprule
+        数据段 & 时间范围 & 小时样本数 \\
+        \midrule
+        训练集 & 2009-01 -- 2014-10 & 49\,062 \\
+        验证集 & 2014-10 -- 2015-10 & 14\,018 \\
+        测试集 & 2015-10 -- 2016-12 & 7\,009 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\section{版本 1：初始版本}\label{sec:v1}
+
+第一版训练：固定学习率 $10^{-3}$，固定 20 epoch。训练曲线见图~\ref{fig:curve}，
+训练损失 5 个 epoch 内降到 $10^{-2}$ 以下，dev 最优 $0.466\,{}^\circ$C，test MAE $0.495\,{}^\circ$C。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{curve.png}
+    \caption{初始版本训练曲线：训练损失（左轴）与验证 MAE（右轴）}
+    \label{fig:curve}
+\end{figure}
+
+\section{版本 2：早停}\label{sec:v2}
+
+观察：20 epoch 是拍脑袋定的，训练到 20 轮时损失还有小幅波动，不知道是没训够还是训到头了。
+于是把上限放开到 200 epoch 并加入早停（patience=30：dev 连续 30 轮无改善就停），其他全不变。
+
+结果（图~\ref{fig:converge}）：训练损失从 epoch 11 起横盘（$0.0065$--$0.0080$），
+dev 最优 $0.453\,{}^\circ$C 出现在 epoch 32，之后 30 轮无改善，epoch 62 触发早停。
+多训 42 轮只换来 dev 降 $0.013\,{}^\circ$C、test 降 $0.004$（$0.495\to0.491$）。
+结论：轮数不是瓶颈，固定学习率下模型已经收敛；要再降误差必须改训练方式。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{convergence.png}
+    \caption{早停版本收敛过程：损失横盘、dev 最优在 epoch 32，30 轮无改善后 epoch 62 停止}
+    \label{fig:converge}
+\end{figure}
+
+\section{版本 3：学习率调度}\label{sec:v3}
+
+固定 lr 到顶后引入调度器。原理：大 lr 适合快速下山，但到谷底附近会在坑壁上来回跳；
+lr 减小后步子变小，才能滚进更低的凹槽。早停继续保留（确认「再也滚不动了」后收尾）。
+
+对比了两种调度器，均只把「学习率策略」这一个变量作为对照（即消融实验组）：
+
+\begin{itemize}
+    \item \textbf{ReduceLROnPlateau}：dev 连续 5 轮无改善就把 lr 减半（自适应减速，
+        $10^{-3}$ 一路砍到 $7.8\times10^{-6}$），93 epoch 早停。每次减半后 dev 都下一个台阶
+        （epoch 33/39/47/57/63 各创新低，图~\ref{fig:sched}），dev 最优 $0.422\,{}^\circ$C；
+    \item \textbf{CosineAnnealingLR}：lr 按余弦曲线从 $10^{-3}$ 匀速降到 $10^{-5}$（时间表减速），
+        93 epoch 早停，dev 最优 $0.433\,{}^\circ$C。
+\end{itemize}
+
+三组最终对照（均补齐 torch 种子后各训一次，同协议 5 次评估取均值）见表~\ref{tab:sched}。
+
+\begin{table}[H]
+    \centering
+    \caption{学习率策略消融（其余设置完全相同，种子 1031）}
+    \label{tab:sched}
+    \begin{tabular}{lccr}
+        \toprule
+        版本 & dev 最优 & test MAE & 相对基线 0.744 降幅 \\
+        \midrule
+        固定 lr $+$ 早停 & 0.441 & 0.479 & 35.6\% \\
+        Cosine $+$ 早停 & 0.433 & 0.470 & 36.8\% \\
+        Plateau $+$ 早停 & 0.422 & \textbf{0.468} & \textbf{37.1\%} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+两个调度器都优于固定 lr（$0.468$/$0.470$ vs $0.479$），验证了「调度有效」不是某一个调度器的偶然；
+plateau 与 cosine 基本打平（差 $0.002$，在评估噪声内），说明减速时机自适应与否在这个任务上
+影响不大，关键是 lr 要真的降下来。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{scheduler.png}
+    \caption{Plateau 调度下的收敛：蓝阶梯为每次 lr 减半点，红线下台阶，epoch 63 达 dev 最优}
+    \label{fig:sched}
+\end{figure}
+
+\section{评估与达标情况}\label{sec:result}
+
+最终模型（Plateau $+$ 早停）的测试集评估：
+
+\begin{table}[H]
+    \centering
+    \caption{最终模型精度（测试集，多种口径）}
+    \label{tab:test}
+    \begin{tabular}{lccl}
+        \toprule
+        评估口径 & MAE & RMSE & $R^2$ \\
+        \midrule
+        5 批 $\times$ 6\,400 窗口（主结果） & 0.468 & --- & --- \\
+        20\,000 窗口单次评估 & 0.474 & 0.694 & 0.9922 \\
+        同协议朴素基线 & 0.744 & --- & --- \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+$R^2=0.9922$ 说明模型解释了气温方差的 99.2\%；RMSE 与 MAE 之比约 1.46，
+误差以小幅波动为主。预测与真实的对照曲线见图~\ref{fig:pred}：实线（预测）与虚线（真实）
+全程基本重合，放大到局部只在温度突变处有轻微滞后与平滑。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{pred_vs_truth.png}
+    \caption{测试段连续 400 小时的预测（实线）与真实值（虚线），下图为 150--250 小时局部放大}
+    \label{fig:pred}
+\end{figure}
+
+朴素基线随预测步长变化的实测（图~\ref{fig:baseline}）：1h 误差最小（0.749，大气惯性），
+6--12h 最大（3.36--4.74，预测跨昼夜交替），24h 回落（2.42，跨过完整昼夜周期）。
+最终模型 0.468 vs 基线 0.744，相对降低 $37.1\%$，\textbf{达标}。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{baseline.png}
+    \caption{朴素基线 MAE 随预测步长的变化与最终模型对比（1h）}
+    \label{fig:baseline}
+\end{figure}
+
+\section{版本 4：动态窗口课程训练}\label{sec:v4}
+
+前三个版本模型只见过 72h 一种输入长度。这一版让训练窗口从 72h 逐轮退火到 12h：
+每个 epoch 在当前下限与 72h 之间随机抽窗口长度（课程：前期主要练长窗口，后期全谱 12--72h 随机），
+其余全部不变（plateau 调度 $+$ 早停），dev 仍固定 72h 评估，数字与前三版可比。
+
+结果分两面。\textbf{单点精度：}test MAE $0.474$，比固定 72h 版（$0.468$）略差 $0.006$——
+多长度训练分散了模型容量，对单一任务没有直接收益，这条负结果如实记录。
+\textbf{泛化收益（表~\ref{tab:win}、图~\ref{fig:win}）：}固定 72h 模型离开训练长度就崩
+（12h 输入时误差 $3.05$，比朴素基线还差），课程模型 12--72h 全长度稳定，
+哪怕只给 12h 历史也赢基线（$0.529$ vs $0.744$）。一个模型吃多种输入长度，部署时不再绑死固定窗口。
+
+\begin{table}[H]
+    \centering
+    \caption{同一模型在不同评估窗口长度下的 test MAE（℃）}
+    \label{tab:win}
+    \begin{tabular}{lcccc}
+        \toprule
+        模型 & 12h & 24h & 48h & 72h \\
+        \midrule
+        固定 72h 训练 & 3.050 & 2.428 & 0.870 & \textbf{0.472} \\
+        课程 12--72h & \textbf{0.529} & \textbf{0.485} & \textbf{0.470} & 0.479 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{windows.png}
+    \caption{固定窗口模型与课程模型在不同输入长度下的误差（对数轴，红虚线为朴素基线 0.744）}
+    \label{fig:win}
+\end{figure}
+
+\section{版本 5：缺失数据鲁棒（置零 vs 删除）}\label{sec:v5}
+
+真实部署时传感器会断线。这一版训练时模拟缺口：窗口内随机丢一段连续小时
+（位置号保持原值，模型从位置号跳变知道缺了多少），缺口大小随窗口伸缩——保留点数下限 12，
+72h 窗口最多丢 60 小时，12h 窗口不丢。表示方式对比两种（同一缺口分布，只差表示，又一组单变量对照）：
+
+\begin{itemize}
+    \item \textbf{置零＋掩码通道}：缺失步特征置 0，附加一维 0/1 掩码标记缺失位置（输入 16 维）；
+    \item \textbf{直接删除}：缺失时间步整行删掉，序列变短，位置号跳变暴露缺口（输入 15 维）。
+\end{itemize}
+
+训练时每个窗口以 50%$ 概率带缺口，其余全部相同（plateau $+$ 早停，种子 1031）；
+dev 评估同步带缺口（同口径选模型）。结果见表~\ref{tab:miss}、图~\ref{fig:miss}。
+
+\begin{table}[H]
+    \centering
+    \caption{缺失数据鲁棒性对照：行是模型，列是测试数据状态（test MAE，℃）}
+    \label{tab:miss}
+    \begin{tabular}{lccc}
+        \toprule
+        模型 & 干净 & 重缺口（保留 12h） & 轻缺口（保留 36h） \\
+        \midrule
+        普通模型（无缺失训练） & \textbf{0.469} & 0.703 & \textbf{0.568} \\
+        置零＋掩码通道 & 0.602 & 0.797 & 0.788 \\
+        直接删除（变长序列） & 0.520 & \textbf{0.618} & 0.615 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+结论一：\textbf{直接删除全面优于置零}。置零把大片 0 喂进 LSTM，隐藏状态被带偏，
+最缺数据时反而最差（$0.797$）；删除后剩下的全是真实观测，位置号跳变已足够暴露缺口，
+重缺口下比普通模型稳 12%$（$0.703\to0.618$）。
+结论二：\textbf{缺失训练有代价}。两个缺失模型干净数据都变差（$0.520$/$0.602$ vs $0.469$），
+鲁棒性和峰值精度是一笔交易；只跑干净数据时普通模型仍是首选。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{missing.png}
+    \caption{三种模型在不同数据状态下的误差对比}
+    \label{fig:miss}
+\end{figure}
+
+\section{结论与下一步}\label{sec:conclusion}
+
+五步迭代（初始 $\to$ 早停 $\to$ 学习率调度 $\to$ 动态窗口 $\to$ 缺失鲁棒）在干净数据上把 test MAE 从 $0.495$ 压到 $0.468\,{}^\circ$C（赢基线 $37.1\%$），
+并以删除式缺失训练换来重缺口下 12--15%$ 的稳定性（窗口 12--72h 可变、传感器断线可用）。
+每一步都有对照数字：放开轮数只换来 $0.004$，引入调度换来 $0.011$，动态窗口与缺失训练则用少量单点精度换鲁棒性——
+误差瓶颈早已不在「训练不充分」，而在任务设计与数据质量。
+接下来：多步长预测（6/12/24h）、位置编码消融、t-SNE 可视化加分项。
 
 \appendix
 \section{文件清单与运行方式}
@@ -366,24 +358,22 @@ $n$ 的偶数性由 \code{main.py} 在切换到本方法时把滑块档位改成
         \toprule
         文件 & 职责 \\
         \midrule
-        \texttt{function.py}   & 被积函数、积分区间、幂级数真值 \\
-        \texttt{rectangle.py}  & 矩形法（左/中/右） \\
-        \texttt{trapezoid.py}  & 梯形法 \\
-        \texttt{simpson.py}    & 辛普森法 \\
-        \texttt{romberg.py}    & 龙贝格法（二分梯形 + Richardson 外推） \\
-        \texttt{gauss.py}      & 高斯-勒让德法 \\
-        \texttt{axes.py}       & 手工绘制的穿过原点的 x/y 数轴 \\
-        \texttt{dropdown.py}   & 下拉选择栏控件 \\
-        \texttt{main.py}       & 交互程序编排 \\
+        \texttt{src/data.py}      & 数据下载、清洗、切分、标准化、随机窗口采样 \\
+        \texttt{src/models.py}    & LSTM 模型定义 \\
+        \texttt{src/trainer.py}   & 手写训练循环、评估、checkpoint 保存与加载 \\
+        \texttt{src/baseline.py}  & 朴素基线（窗口末值预测）在测试集上的 MAE \\
+        \texttt{src/main.py}      & 实验编排：训练、选优、测试集评估 \\
         \bottomrule
     \end{tabular}
 \end{table}
 
-在作业二目录下运行：
+在 \texttt{assignment1/} 目录下运行：
 
 \begin{codebox}
 \begin{lstlisting}[style=vscode,language={},numbers=none]
-$ uv run main.py
+$ uv sync
+$ uv run python src/baseline.py
+$ HSA_OVERRIDE_GFX_VERSION=10.3.0 uv run --no-project python src/main.py
 \end{lstlisting}
 \end{codebox}
 

@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+dist/
+data/*.csv
+data/*.zip
+data/*.pt
+*.log
+*.aux
+*.out
+*.toc
