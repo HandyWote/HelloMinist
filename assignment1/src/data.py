@@ -2,7 +2,7 @@ from pathlib import Path
 from urllib.request import urlretrieve
 from zipfile import ZipFile
 
-from numpy import arange, concatenate, float32, ndarray, ones
+from numpy import arange, concatenate, float32, ndarray, ones, setdiff1d, stack
 from numpy.random import Generator, default_rng
 from pandas import DataFrame, Series, read_csv, to_datetime
 
@@ -68,6 +68,8 @@ class JenaClimate:
         hours: ndarray = self.parts[split]["hours"]
         starts: ndarray = self.rngs[split].integers(0, len(values) - length - self.horizon + 1, size=batch_size)
         index: ndarray = starts[:, None] + arange(length)[None, :]
+        position: ndarray = (hours[index] - hours[starts][:, None])[:, :, None]
+        x: ndarray = concatenate([values[index], position], axis=2)
         target: ndarray = values[starts + length + self.horizon - 1, self.target]
         gap: int = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
         first: int = int(self.rngs[split].integers(0, length - gap + 1)) if gap > 0 else 0
@@ -75,6 +77,25 @@ class JenaClimate:
             kept: ndarray = concatenate([index[:, :first], index[:, first + gap :]], axis=1) if gap > 0 else index
             position: ndarray = (hours[kept] - hours[starts][:, None])[:, :, None]
             return concatenate([values[kept], position], axis=2), target
+        if mode in ("frag-zero", "frag-del"):
+            count: int = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
+            if mode == "frag-del":
+                rows: list[ndarray] = []
+                for row in range(batch_size):
+                    kept: ndarray = arange(length)
+                    if count > 0:
+                        kept = setdiff1d(arange(length), self.rngs[split].choice(length, size=count, replace=False))
+                    position: ndarray = (hours[index[row][kept]] - hours[starts][row])[:, None]
+                    rows.append(concatenate([values[index[row][kept]], position], axis=1))
+                return stack(rows), target
+            mask: ndarray = ones(x.shape[:2], dtype=float32)
+            if count > 0:
+                for row in range(batch_size):
+                    drop: ndarray = self.rngs[split].choice(length, size=count, replace=False)
+                    x[row, drop, : len(self.feature_names)] = 0.0
+                    mask[row, drop] = 0.0
+            x = concatenate([x, mask[:, :, None]], axis=2)
+            return x, target
         position: ndarray = (hours[index] - hours[starts][:, None])[:, :, None]
         x: ndarray = concatenate([values[index], position], axis=2)
         if mode == "zero":
