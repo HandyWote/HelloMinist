@@ -11,7 +11,9 @@
 \usepackage{caption}
 \usepackage{listings}
 \usepackage{xcolor}
+\usepackage{url}
 \usepackage{tcolorbox}
+\tcbuselibrary{breakable, skins}   % 允许代码盒跨页（skins 提供 enhanced jigsaw 断页样式）
 \usepackage{float}   % 用 [H] 精确放置图表，避免浮动造成的大片空白
 \usepackage{hyperref}
 \hypersetup{hidelinks}
@@ -70,6 +72,13 @@
     colback=codebg, colframe=codebg, boxrule=0pt, arc=2pt,
     left=0.6em, right=0.6em, top=0.5em, bottom=0.5em,
     before skip=0.9em, after skip=0.9em,
+}
+% 可跨页的代码盒：附录 A2 长源码专用（codebox 不可跨页，长代码会垂直溢出）
+\newtcolorbox{longcodebox}{
+    colback=codebg, colframe=codebg, boxrule=0pt, arc=2pt,
+    left=0.6em, right=0.6em, top=0.5em, bottom=0.5em,
+    before skip=0.9em, after skip=0.9em,
+    breakable, enhanced jigsaw, pad at break*=1.5mm,
 }
 \lstset{style=vscode}
 
@@ -560,6 +569,49 @@ $H{=}6/12/24$ 三个步长上各训一个模型（\texttt{multistep.py}，其余
 原文列表中未采用的项：Dropout/BatchNorm 对照、NumPy 手写反向传播、迁移学习——与本任务方法路线不符。
 作为替代，本作业自选了两个超出列表的扩展方向：缺失数据鲁棒训练（版本 5）与多步长预测（版本 6）。
 
+\section{AI 工具使用声明}
+
+按作业第十一节要求如实声明：本作业使用 AI 编码助手（pi 命令行智能体，底层 GLM 大模型）辅助完成，
+本人负责提出设计、运行验证、分析结果并做全部决策。具体使用环节与关键提示词如下：
+
+\begin{itemize}
+    \item \textbf{代码骨架与迭代}：数据管线、LSTM 模型、手写训练循环的初版代码，以及后续五个版本的改进代码。提示词示例：
+    「用过去 72 小时的 15 个气象量预测未来 1 小时气温，LSTM，手写训练循环，时间顺序切分，种子 1031」。
+    \item \textbf{实验设计讨论}：缺失数据的两种表示（置零+掩码 vs 删除变长）的对照方案、混合训练的 clean\_ratio 权衡。提示词示例：
+    「对比置零+掩码通道和删除变长序列两种缺失表示，其余全部不变，缺口数均匀采样保底 12 步」。
+    \item \textbf{调试与工程化}：类型检查修复、逐行注释初稿。提示词示例：
+    「basedpyright 降到 standard，清除全部 ignore 注释，用真实类型注解修复」。
+\end{itemize}
+
+\textbf{本人纠正/未采纳 AI 建议的实例}（第十一节第 2 条要求）：
+
+\begin{enumerate}
+    \item \textbf{发现并修复 AI 引入的单位错误}：AI 重构时间特征计算时丢失了秒到小时的换除（$/3600$），
+    位置通道数值膨胀 3600 倍导致训练彻底崩溃（MAE 从 0.47 恶化到 3.5）。通过在数据模块内置数值自检
+    （小时步长必须为 1.0 的断言）发现并修复——此后每次改动都先跑自检再训练。
+    \item \textbf{未采纳「压制警告」的建议}：早期 AI 建议用 \texttt{pyright: ignore} 注释消除类型检查告警，
+    本人拒绝该方案，改为补齐真实类型注解（泛型参数、\texttt{cast}、\texttt{@override}），全项目 0 错误且无一处压制。
+    \item \textbf{调整 AI 的可视化参数}：t-SNE 初版随机初始化不成簇，改用 PCA 初始化并固定随机状态后
+    才得到稳定的温度梯度结构，排除了「随机伪结构」的解读。
+\end{enumerate}
+
+AI 生成的全部代码均已逐行理解、逐行注释并实际运行验证；报告中的每个数字均来自本人在本机（AMD RX 6750 GRE，ROCm）
+实际训练的结果，可按 README 用种子 1031 复现。本人对提交内容负全部责任。
+
+\section{参考文献}
+
+{\sloppy
+\begin{enumerate}
+    \item Jena Climate 数据集（马克斯·普朗克气象研究所，2009--2016）：
+    \url{https://storage.googleapis.com/tensorflow/tf-keras-datasets/jena_climate_2009_2016.csv.zip}
+    \item Hochreiter S, Schmidhuber J. Long Short-Term Memory. Neural Computation, 1997, 9(8): 1735--1780.
+    \item TensorFlow 官方时间序列预测教程（任务 C2 数据来源与窗口划分参考）：
+    \texttt{https://www.tensorflow.org/tutorials/structured\_data/time\_series}
+    \item PyTorch 官方文档（LSTM、优化器与学习率调度）：\texttt{https://pytorch.org/docs/stable/}
+    \item van der Maaten L, Hinton G. Visualizing Data using t-SNE. JMLR, 2008, 9: 2579--2605.
+    \item Kingma D P, Ba J. Adam: A Method for Stochastic Optimization. ICLR, 2015.
+\end{enumerate}}
+
 \appendix
 \section{文件清单与运行方式}
 
@@ -592,6 +644,92 @@ $ uv run src/main.py          # 主实验：最终模型训练+评估（GPU 约 
 $ uv run src/multistep.py     # 多步长扩展：6/12/24h（GPU 约 8 分钟）
 \end{lstlisting}
 \end{codebox}
+
+\newpage
+\section*{附录 A2：完整源代码（逐行注释）}
+\addcontentsline{toc}{section}{附录 A2：完整源代码}
+
+与提交的代码压缩包完全一致（14 个文件，约 660 行）。每条语句行均有中文注释说明作用与原因；
+因版面所限以小号等宽字体排版，长行自动换行，行号为源码真实行号。
+
+\subsection*{src/data.py —— 数据下载、清洗、切分、标准化、窗口采样与缺失模拟}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/data.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/models.py —— LSTM 网络结构定义}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/models.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/trainer.py —— 手写训练循环、早停、学习率调度、评估与 checkpoint}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/trainer.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/main.py —— 主实验入口（最终 95/5 混合模型）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/main.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/baseline.py —— 朴素基线（持续预测）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/baseline.py}
+\end{longcodebox}
+
+\subsection*{src/multistep.py —— 多步长预测扩展（6/12/24h）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/multistep.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/ablation\_lr.py —— 学习率调度消融（固定 / Cosine / Plateau）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/ablation_lr.py}
+\end{longcodebox}
+
+\subsection*{src/depth.py —— 模型深度消融（2/3/4 层）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/depth.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/dynwin.py —— 动态窗口课程训练}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/dynwin.py}
+\end{longcodebox}
+
+\subsection*{src/missing.py —— 连续段缺失训练（置零 vs 删除）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/missing.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/fragile.py —— 碎片缺失训练（方案 A 总量对齐）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/fragile.py}
+\end{longcodebox}
+
+\subsection*{src/mixed.py —— 混合缺失训练与 clean\_ratio 权衡曲线}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/mixed.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/robust\_eval.py —— 配对评测协议（五模型 $\times$ 三场景）}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/robust_eval.py}
+\end{longcodebox}
+
+\newpage
+\subsection*{src/tsne\_vis.py —— 隐藏状态 t-SNE 可视化}
+\begin{longcodebox}
+\lstinputlisting[style=vscode]{../src/tsne_vis.py}
+\end{longcodebox}
 
 \newpage
 \section*{附录 B：运行截图}
