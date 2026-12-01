@@ -93,6 +93,7 @@ class Trainer:
         anneal_epochs: int = 50,
         keep_min: int = 0,
         mode: str = "clean",
+        clean_ratio: float = 0.0,
     ) -> None:
         scale: float = float(data.std[data.target])
         stale: int = 0
@@ -103,7 +104,7 @@ class Trainer:
             else:
                 windows = [data.window] * steps
             losses: list[float] = [
-                self.train_step(*data.sample("train", batch_size, int(w), keep_min, mode)) for w in windows
+                self.train_step(*data.sample("train", batch_size, int(w), keep_min, mode, clean_ratio)) for w in windows
             ]
             dev: float = self.evaluate(data, "dev", eval_batches, batch_size, keep_min=keep_min, mode=mode)
             lr_now: float = self.optimizer.param_groups[0]["lr"]

@@ -62,6 +62,7 @@ class JenaClimate:
         window: int | None = None,
         keep_min: int = 0,
         mode: str = "clean",
+        clean_ratio: float = 0.0,
     ) -> tuple[ndarray, ndarray]:
         length: int = window if window else self.window
         values: ndarray = self.parts[split]["values"]
@@ -78,7 +79,10 @@ class JenaClimate:
             position: ndarray = (hours[kept] - hours[starts][:, None])[:, :, None]
             return concatenate([values[kept], position], axis=2), target
         if mode in ("frag-zero", "frag-del"):
-            count: int = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
+            if clean_ratio > 0.0 and self.rngs[split].random() < clean_ratio:
+                count: int = 0
+            else:
+                count = int(self.rngs[split].integers(0, length - keep_min + 1)) if length > keep_min > 0 else 0
             if mode == "frag-del":
                 rows: list[ndarray] = []
                 for row in range(batch_size):
