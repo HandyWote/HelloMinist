@@ -100,9 +100,8 @@ jobs:
           echo "tag=$TAG"   >> "$GITHUB_OUTPUT"
           echo "hw=$HW"     >> "$GITHUB_OUTPUT"
           mkdir -p dist/staging
-          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"     # 独立 PDF
+          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"     # 独立 PDF（Release 附件，不进 zip）
           mkdir -p "dist/staging/${STEM}/src"
-          cp "dist/staging/${STEM}.pdf" "dist/staging/${STEM}/"  # zip 顶层 PDF 副本
           cp src/*.py "dist/staging/${STEM}/src/"
           for f in README.md requirements.txt pyproject.toml; do
             [ -f "$f" ] && cp "$f" "dist/staging/${STEM}/"
@@ -118,7 +117,7 @@ jobs:
           body: |
             自动构建于 push @ ${{ github.sha }}。
             - `<姓名>_<学号>.pdf`：实验报告，直接提交 mystu。
-            - `<姓名>_<学号>.zip`：压缩包内含同名 PDF + 代码目录（README/requirements/pyproject/src）。
+            - `<姓名>_<学号>.zip`：代码包（README/requirements/pyproject/src，不含 PDF）。
           files: |
             ${{ matrix.dir }}/dist/${{ steps.pkg.outputs.stem }}.pdf
             ${{ matrix.dir }}/dist/${{ steps.pkg.outputs.stem }}.zip
