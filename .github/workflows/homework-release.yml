@@ -106,7 +106,7 @@ jobs:
             [ -f "$f" ] && cp "$f" "dist/staging/${STEM}/"
           done
           cp docs/assets/*.png "dist/staging/${STEM}/results/"  # 结果图（曲线/矩阵/t-SNE/运行截图）
-          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"      # 报告 PDF 在 zip 顶层，与代码目录并列
+          cp "docs/${BASE}.pdf" "dist/staging/${SID}_${NAME}_作业${HW}.pdf"   # 报告 PDF：学号_姓名_作业N（与 zip 同名，原文 7.2）
           (cd dist/staging && zip -rq "../${STEM}.zip" .)       # 单个交付 zip：PDF + 代码目录
           unzip -l "dist/${STEM}.zip"
 
