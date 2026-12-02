@@ -99,6 +99,7 @@ jobs:
           echo "stem=$STEM" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG"   >> "$GITHUB_OUTPUT"
           echo "hw=$HW"     >> "$GITHUB_OUTPUT"
+          echo "ascii=${SID}_hw${HW}" >> "$GITHUB_OUTPUT"   # 附件用 ASCII 名（GitHub 附件名禁非 ASCII）
           mkdir -p dist/staging dist
           mkdir -p "dist/staging/${STEM}/src"
           cp src/*.py "dist/staging/${STEM}/src/"
@@ -118,7 +119,7 @@ jobs:
           STEM="${{ steps.pkg.outputs.stem }}"
           # GitHub Release 附件名不支持非 ASCII（API 改名会 422），附件用学号_拼音命名；
           # zip 内部文件名（黄应辉_2024611031.pdf / 黄应辉_2024611031/）不受影响，提交 mystu 时直接用。
-          ASCII="${SID}_hw${HW}"
+          ASCII="${{ steps.pkg.outputs.ascii }}"
           cp "dist/${STEM}.zip" "dist/${ASCII}.zip"
           gh release create "$TAG" "dist/${ASCII}.zip" \
             --title "作业${{ steps.pkg.outputs.hw }} · $TAG" \
