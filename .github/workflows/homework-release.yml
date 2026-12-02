@@ -1,0 +1,124 @@
+# 自动编译作业报告（XeLaTeX 两遍）→ 组装交付物 → 发 GitHub Release。
+# 目录约定（作业2 起直接复用，零修改）：assignmentN/docs/*.tex + assignmentN/src/ + README 等。
+# 产物（每个作业一个 Release，tag 含时间戳）：
+#   <姓名>_<学号>.pdf                 独立 PDF，直接交 mystu
+#   <姓名>_<学号>.zip                 内含顶层同名 PDF + <姓名>_<学号>/ 代码目录
+name: 编译作业报告并发布 Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "assignment*/**"
+      - ".github/workflows/homework-release.yml"
+  workflow_dispatch:
+    inputs:
+      assignment:
+        description: "只编译这个作业目录（如 assignment1，留空=全部）"
+        required: false
+        default: ""
+
+concurrency:
+  group: homework-release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          set -e
+          if [ -n "${{ github.event.inputs.assignment }}" ]; then
+            dirs="${{ github.event.inputs.assignment }}"
+          else
+            dirs=""
+            for d in assignment*/; do
+              if ls "${d}docs/"*.tex >/dev/null 2>&1; then
+                dirs="${dirs}$(basename "$d")"$'\n'
+              fi
+            done
+          fi
+          json=$(printf '%s' "$dirs" | jq -R -s -c 'split("\n") | map(select(length>0))')
+          echo "发现作业目录: $json"
+          echo "matrix={\"dir\": $json}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 TeX Live（XeLaTeX + 中文支持）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-xetex texlive-lang-chinese texlive-latex-extra \
+            texlive-fonts-recommended fonts-noto-cjk
+
+      - name: 安装 JetBrainsMono Nerd Font（缺失时 tex 自动回退 DejaVu）
+        run: |
+          mkdir -p ~/.fonts
+          wget -qO /tmp/jbm.tar.xz https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz
+          tar -xf /tmp/jbm.tar.xz -C ~/.fonts \
+            JetBrainsMonoNerdFont-Regular.ttf JetBrainsMonoNerdFont-Bold.ttf
+          fc-cache -f >/dev/null
+
+      - name: 编译（xelatex 两遍，出错也产出 PDF 和日志）
+        working-directory: ${{ matrix.dir }}/docs
+        run: |
+          TEX=$(ls *.tex | head -1)
+          echo "编译 $TEX"
+          xelatex -interaction=nonstopmode "$TEX" || true
+          xelatex -interaction=nonstopmode "$TEX" || true
+          echo "编译错误数: $(grep -c '^!' *.log || true)"
+          test -f "${TEX%.tex}.pdf" || { echo "PDF 未生成，编译失败"; exit 1; }
+
+      - name: 组装交付物（<姓名>_<学号> 命名）
+        id: pkg
+        working-directory: ${{ matrix.dir }}
+        run: |
+          set -e
+          TEX=$(ls docs/*.tex | head -1)
+          BASE=$(basename "$TEX" .tex)                     # 例: 2024611031_黄应辉_作业1
+          SID=$(echo  "$BASE" | cut -d_ -f1)               # 学号
+          NAME=$(echo "$BASE" | cut -d_ -f2)               # 姓名
+          HW=$(echo  "$BASE" | sed -n 's/.*作业\([0-9]*\)/\1/p')
+          STEM="${NAME}_${SID}"                            # 交付物名: 黄应辉_2024611031
+          TS=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)
+          TAG="hw${HW}-${TS}"
+          echo "stem=$STEM" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG"   >> "$GITHUB_OUTPUT"
+          echo "hw=$HW"     >> "$GITHUB_OUTPUT"
+          mkdir -p dist/staging
+          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"     # 独立 PDF
+          mkdir -p "dist/staging/${STEM}/src"
+          cp "dist/staging/${STEM}.pdf" "dist/staging/${STEM}/"  # zip 顶层 PDF 副本
+          cp src/*.py "dist/staging/${STEM}/src/"
+          for f in README.md requirements.txt pyproject.toml; do
+            [ -f "$f" ] && cp "$f" "dist/staging/${STEM}/"
+          done
+          (cd dist/staging && zip -rq "../${STEM}.zip" .)
+          unzip -l "dist/${STEM}.zip"
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
+          name: 作业${{ steps.pkg.outputs.hw }} · ${{ steps.pkg.outputs.tag }}
+          body: |
+            自动构建于 push @ ${{ github.sha }}。
+            - `<姓名>_<学号>.pdf`：实验报告，直接提交 mystu。
+            - `<姓名>_<学号>.zip`：压缩包内含同名 PDF + 代码目录（README/requirements/pyproject/src）。
+          files: |
+            ${{ matrix.dir }}/dist/${{ steps.pkg.outputs.stem }}.pdf
+            ${{ matrix.dir }}/dist/${{ steps.pkg.outputs.stem }}.zip
