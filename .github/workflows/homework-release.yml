@@ -118,11 +118,11 @@ jobs:
           STEM="${{ steps.pkg.outputs.stem }}"
           # GitHub Release 附件名不支持非 ASCII（API 改名会 422），附件用学号_拼音命名；
           # zip 内部文件名（黄应辉_2024611031.pdf / 黄应辉_2024611031/）不受影响，提交 mystu 时直接用。
-          ASCII="2024611031_HuangYinghui"
+          ASCII="${SID}_hw${HW}"
           cp "dist/${STEM}.zip" "dist/${ASCII}.zip"
           gh release create "$TAG" "dist/${ASCII}.zip" \
             --title "作业${{ steps.pkg.outputs.hw }} · $TAG" \
-            --notes "交付包：报告 PDF（zip 顶层，黄应辉_2024611031.pdf）+ 代码目录（黄应辉_2024611031/：src/README/requirements/pyproject）。下载解压即全部交付物。" \
+            --notes "交付包：报告 PDF（zip 顶层，中文名）+ 代码目录（中文名/：src/README/requirements/pyproject）。下载解压即全部交付物。" \
             --target "$GITHUB_SHA"
           echo "Release 附件："
           gh release view "$TAG" --json assets -q '.assets[].name'
