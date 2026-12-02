@@ -99,25 +99,27 @@ jobs:
           echo "stem=$STEM" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG"   >> "$GITHUB_OUTPUT"
           echo "hw=$HW"     >> "$GITHUB_OUTPUT"
-          mkdir -p dist/staging
-          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"     # 独立 PDF（Release 附件，不进 zip）
+          mkdir -p dist/staging dist
+          cp "docs/${BASE}.pdf" "dist/${STEM}.pdf"     # 独立 PDF（Release 附件，不进 zip）
           mkdir -p "dist/staging/${STEM}/src"
           cp src/*.py "dist/staging/${STEM}/src/"
           for f in README.md requirements.txt pyproject.toml; do
             [ -f "$f" ] && cp "$f" "dist/staging/${STEM}/"
           done
-          (cd dist/staging && zip -rq "../${STEM}.zip" .)
+          (cd dist/staging && zip -rq "../${STEM}.zip" "${STEM}")   # 只压代码目录本身
           unzip -l "dist/${STEM}.zip"
 
-      - name: 发布 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.pkg.outputs.tag }}
-          name: 作业${{ steps.pkg.outputs.hw }} · ${{ steps.pkg.outputs.tag }}
-          body: |
-            自动构建于 push @ ${{ github.sha }}。
-            - `<姓名>_<学号>.pdf`：实验报告，直接提交 mystu。
-            - `<姓名>_<学号>.zip`：代码包（README/requirements/pyproject/src，不含 PDF）。
-          files: |
-            ${{ matrix.dir }}/dist/${{ steps.pkg.outputs.stem }}.pdf
-            ${{ matrix.dir }}/dist/${{ steps.pkg.outputs.stem }}.zip
+      - name: 发布 Release（gh CLI，保中文文件名）
+        working-directory: ${{ matrix.dir }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pkg.outputs.tag }}"
+          STEM="${{ steps.pkg.outputs.stem }}"
+          gh release create "$TAG" \
+            --title "作业${{ steps.pkg.outputs.hw }} · $TAG" \
+            --notes "自动构建于 push @ ${{ github.sha }}。PDF 直接交 mystu；zip 为代码包（不含 PDF）。" \
+            --target "$GITHUB_SHA" 2>/dev/null || true
+          gh release upload "$TAG" "dist/${STEM}.pdf" "dist/${STEM}.zip" --clobber
+          echo "Release 附件："
+          gh release view "$TAG" --json assets -q '.assets[].name'
