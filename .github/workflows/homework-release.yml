@@ -1,8 +1,8 @@
 # 自动编译作业报告（XeLaTeX 两遍）→ 组装交付物 → 发 GitHub Release。
 # 目录约定（作业2 起直接复用，零修改）：assignmentN/docs/*.tex + assignmentN/src/ + README 等。
 # 产物（每个作业一个 Release，tag 含时间戳）：
-#   <姓名>_<学号>.pdf                 独立 PDF，直接交 mystu
-#   <姓名>_<学号>.zip                 内含顶层同名 PDF + <姓名>_<学号>/ 代码目录
+#   <学号>_<姓名>_作业N.zip   附件与 PDF 同名（原文 7.2）；zip 内：同名 PDF（顶层）+
+#                              <学号>_<姓名>/ 代码目录（src/README/requirements/pyproject/results）
 name: 编译作业报告并发布 Release
 
 on:
@@ -93,20 +93,20 @@ jobs:
           SID=$(echo  "$BASE" | cut -d_ -f1)               # 学号
           NAME=$(echo "$BASE" | cut -d_ -f2)               # 姓名
           HW=$(echo  "$BASE" | sed -n 's/.*作业\([0-9]*\)/\1/p')
-          STEM="${NAME}_${SID}"                            # 交付物名: 黄应辉_2024611031
+          STEM="${SID}_${NAME}"                            # 交付物名: 学号_姓名（原文 7.2 与 PDF 同名）
           TS=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)
           TAG="hw${HW}-${TS}"
           echo "stem=$STEM" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG"   >> "$GITHUB_OUTPUT"
           echo "hw=$HW"     >> "$GITHUB_OUTPUT"
-          echo "ascii=${SID}_hw${HW}" >> "$GITHUB_OUTPUT"   # 附件用 ASCII 名（GitHub 附件名禁非 ASCII）
           mkdir -p dist/staging dist
-          mkdir -p "dist/staging/${STEM}/src"
+          mkdir -p "dist/staging/${STEM}/src" "dist/staging/${STEM}/results"
           cp src/*.py "dist/staging/${STEM}/src/"
           for f in README.md requirements.txt pyproject.toml; do
             [ -f "$f" ] && cp "$f" "dist/staging/${STEM}/"
           done
-          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"      # PDF 在 zip 顶层，与代码目录并列
+          cp docs/assets/*.png "dist/staging/${STEM}/results/"  # 结果图（曲线/矩阵/t-SNE/运行截图）
+          cp "docs/${BASE}.pdf" "dist/staging/${STEM}.pdf"      # 报告 PDF 在 zip 顶层，与代码目录并列
           (cd dist/staging && zip -rq "../${STEM}.zip" .)       # 单个交付 zip：PDF + 代码目录
           unzip -l "dist/${STEM}.zip"
 
@@ -117,13 +117,18 @@ jobs:
         run: |
           TAG="${{ steps.pkg.outputs.tag }}"
           STEM="${{ steps.pkg.outputs.stem }}"
-          # GitHub Release 附件名不支持非 ASCII（API 改名会 422），附件用学号_拼音命名；
-          # zip 内部文件名（黄应辉_2024611031.pdf / 黄应辉_2024611031/）不受影响，提交 mystu 时直接用。
-          ASCII="${{ steps.pkg.outputs.ascii }}"
-          cp "dist/${STEM}.zip" "dist/${ASCII}.zip"
-          gh release create "$TAG" "dist/${ASCII}.zip" \
+          HW="${{ steps.pkg.outputs.hw }}"
+          # 附件名与 PDF 同名（原文 7.2：学号_姓名_作业1.zip）。
+          # 上传用 ASCII 名，随后 PATCH 接口改回中文名（实测可行；-f 表单直传中文会被服务器剥掉）。
+          ASSET_NAME="${STEM}_作业${HW}.zip"
+          gh release create "$TAG" "dist/${STEM}.zip" \
             --title "作业${{ steps.pkg.outputs.hw }} · $TAG" \
-            --notes "交付包：报告 PDF（zip 顶层，中文名）+ 代码目录（中文名/：src/README/requirements/pyproject）。下载解压即全部交付物。" \
-            --target "$GITHUB_SHA"
+            --notes "交付包 ${ASSET_NAME}：报告 PDF（zip 顶层）+ 代码目录（src/README/requirements/pyproject/results）。下载解压即全部交付物。" \
+            --target "$GITHUB_SHA" 2>/dev/null || true
+          ASSET_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.assets[0].id')
+          gh api -X PATCH "repos/${{ github.repository }}/releases/assets/$ASSET_ID" \
+            -f name="${STEM}_作业${HW}.zip" -F label="${ASSET_NAME}"
+          echo "Release 附件："
+          gh release view "$TAG" --json assets -q '.assets[] | .name + "  " + (.size|tostring) + "B"' 
           echo "Release 附件："
           gh release view "$TAG" --json assets -q '.assets[].name'
